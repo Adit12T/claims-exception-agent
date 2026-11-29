@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: claims-exception-agent
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # Default: in-memory H2, no setup. The postgres profile (application-postgres.yml) uses a real database.
+    url: ${CLAIMS_DB_URL:jdbc:h2:mem:claims;DB_CLOSE_DELAY=-1}
+    username: ${CLAIMS_DB_USER:sa}
+    password: ${CLAIMS_DB_PASSWORD:}
+  sql:
+    init:
+      mode: always
+  ai:
+    model:
+      # No model by default: the rule-based resolver runs. Set CHAT_MODEL=openai (and OPENAI_API_KEY,
+      # or OPENAI_BASE_URL for a local OpenAI-compatible server) to let a model propose.
+      chat: ${CHAT_MODEL:none}
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      api-key: ${OPENAI_API_KEY:not-set}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-4.1-mini}
+          temperature: 0
+
+claims:
+  # Corrections above this amount always wait for a person.
+  auto-limit: ${CLAIMS_AUTO_LIMIT:1000.00}
+  # Proposals below this confidence always wait for a person.
+  min-confidence: ${CLAIMS_MIN_CONFIDENCE:0.8}
+  users:
+    # No defaults on purpose: set CLAIMS_USERS_ANALYST_PASSWORD, CLAIMS_USERS_APPROVER_PASSWORD and
+    # CLAIMS_USERS_LEAD_PASSWORD (docker/init-secrets.sh generates them).
+    analyst-password: ${CLAIMS_USERS_ANALYST_PASSWORD}
+    approver-password: ${CLAIMS_USERS_APPROVER_PASSWORD}
+    lead-password: ${CLAIMS_USERS_LEAD_PASSWORD}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
