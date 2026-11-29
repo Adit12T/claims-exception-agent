@@ -1,0 +1,6 @@
+# Activate with SPRING_PROFILES_ACTIVE=postgres. Connection details come from the environment only.
+spring:
+  datasource:
+    url: ${CLAIMS_DB_URL}
+    username: ${CLAIMS_DB_USER}
+    password: ${CLAIMS_DB_PASSWORD}
