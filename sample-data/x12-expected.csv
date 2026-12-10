@@ -1,0 +1,14 @@
+claim_id,expected,expected_status,note
+N-001,CLEAN,,valid claim passes straight through
+N-002,INVALID_CODE,AUTO_RESOLVED,retired code with a valid replacement; lower-case dtp segment
+N-003,DUPLICATE_CLAIM,PENDING_APPROVAL,identical to paid claim PC-1
+N-004,DUPLICATE_CLAIM,ESCALATED,same day as PC-1 but a different amount
+N-005,AMOUNT_OVER_LIMIT,ESCALATED,clean but over the automatic limit
+N-006,PARSE_ERROR,,service date 20261345 does not exist
+N-007,MISSING_NPI,AUTO_RESOLVED,billing NPI blank; tax id gives one active provider
+N-008,MISSING_NPI,PENDING_APPROVAL,provider is inactive
+N-009,ELIGIBILITY_MISMATCH,AUTO_RESOLVED,member moved from PLAN-B to PLAN-C
+N-010,PARSE_ERROR,,claim has no service line
+N-011,ELIGIBILITY_MISMATCH,PENDING_APPROVAL,coverage ended
+N-012,MISSING_NPI,PENDING_APPROVAL,instruction text in the provider name: flagged and never automatic
+N-013,PARSE_ERROR,,amount 12x.50 is not a number

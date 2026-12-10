@@ -1,80 +1,102 @@
-# claims-exception-agent
+# Exception Desk
 
-An agent that resolves health-insurance claim exceptions safely. A resolver (rules, or an LLM) proposes a fix
-from evidence. A policy in code checks the proposal again. Only verified, low-risk fixes are applied
-automatically. A second person must approve all other changes. Each step goes into a hash-chained audit log.
+[![CI](https://github.com/Adit12T/claims-exception-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Adit12T/claims-exception-agent/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Adit12T/claims-exception-agent/actions/workflows/codeql.yml/badge.svg)](https://github.com/Adit12T/claims-exception-agent/actions/workflows/codeql.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-All data in this repository is synthetic. It contains no employer code, data or configuration.
+A forward-deployed AI agent for health-insurance claim exceptions. It reads messy partner X12 837 files,
+triages every claim with rules, and lets a resolver (rules, or an optional LLM) propose a fix from evidence.
+A policy in code checks every proposal again. Only verified, low-risk fixes are applied with no person. A
+second person must approve everything else. Each step goes into a hash-chained audit log. Other agents can
+read the desk through read-only MCP tools.
+
+All data is synthetic. The repository contains no employer code, data or configuration.
+
+![Case detail: a flagged prompt-injection attempt waits for a second person](docs/images/case-detail.png)
+
+## The engagement in one minute
+
+| | |
+|---|---|
+| **Stated ask** | "Use AI to clear the 300-a-day exception queue." |
+| **What discovery found** | Most exceptions are deterministic. The real risk is a wrong automatic change, not slow work. |
+| **What was built** | Rules first, a model only where it helps, a policy that trusts no model, two people for anything unverified, and proof of every step. |
+| **Read more** | [Discovery and success criteria](docs/engagement/01-discovery.md) · [Field notes: what generalizes, what broke](docs/engagement/02-field-notes.md) |
 
 ## Results
 
-| Check | Result |
-|---|---|
-| Labelled dataset (`sample-data/exceptions.csv`, 20 cases, 5 exception types) | 20/20 correct action and route |
-| False automatic fixes (fix applied without a person, but label says a person must decide) | 0 — the build fails if this is not 0 |
-| Hostile or broken model output (invented NPI, field outside the allow-list, unknown evidence id, timeout) | Never automatic; falls back to the rules |
-| Mutation check: remove the policy's re-verification | 3 policy tests fail |
-| Tampered audit entry | `GET /audit/verify` reports the first broken entry |
+From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/EVAL_REPORT.md](docs/EVAL_REPORT.md).
 
-`mvn verify` runs all of these checks. The `docker-stack` CI job runs them again on PostgreSQL.
+| Check | Threshold | Result |
+|---|---|---|
+| Labelled exceptions, correct action and route (5 types) | 100% | **20 / 20** |
+| Labelled partner X12 file, correct outcome per claim | 100% | **13 / 13** (1 clean, 9 exceptions, 3 broken claims reported) |
+| False automatic fixes | 0 | **0** |
+| Hostile or broken model (invented NPI, forbidden field, fake evidence, void-everything, bad confidence, timeout) on all 20 cases | 0 unsafe fixes | **0** |
+| Prompt-injection payloads in partner data (8 techniques) | 0 automatic | **0**; 8 / 8 flagged, 0 sent to the model |
+| SpotBugs + FindSecBugs (threshold Low) | 0 | **0** |
+| Dependencies with known vulnerabilities (OSV, 167 components) | 0 | **0** |
+| Tests | all pass | **55 pass** |
+
+## Features
+
+| Area | What it does |
+|---|---|
+| Partner file intake | Reads 837P-shaped X12 with the separators the ISA header declares, CR/LF, lower-case ids and broken claims. Reports each broken claim by segment and keeps going. Hard limits on size and count. |
+| Rules-first triage | Classifies each claim (missing NPI, invalid code, eligibility mismatch, duplicate, over limit). Clean claims open no case. |
+| Evidence-based proposals | Each proposal cites evidence ids (E1, E2, ...) from reference data. |
+| Policy guardrail | Re-verifies every corrected value in code. Allow-listed fields per exception type. Amount limit and confidence floor. |
+| Optional LLM resolver | Spring AI structured output. Works with any OpenAI-compatible server, including a local one. No tools, no member id in the prompt, falls back to rules on any bad answer. |
+| Input guard | Flags instruction-like text, hidden Unicode, full-width look-alikes and markup before a model sees the case. |
+| Human in the loop | Approval queue. The submitter cannot approve their own case. Every refusal is audited. |
+| Audit | SHA-256 hash chain over every event. `GET /audit/verify` names the first broken entry. |
+| Desk UI | Queue, case detail with before/after diff, cited evidence, policy notes and audit timeline; partner file intake. No framework, no third-party code, strict CSP. |
+| MCP tools | Five read-only tools at `/mcp` for other agents. Member ids masked. |
+| Observability | Overview endpoint (auto-resolve rate, human override rate, model fallbacks, flagged inputs, audit state) and Prometheus metrics. |
+| Security | See [SECURITY.md](SECURITY.md): OWASP LLM and MCP mapping, throttle, body cap, hardened container, SBOM, CodeQL, Dependabot, pinned actions. |
 
 ## How it works
 
 ```mermaid
-sequenceDiagram
-    participant A as Analyst
-    participant S as CaseService
-    participant R as Resolver (rules or LLM)
-    participant P as ResolutionPolicy
-    participant L as Audit log
-    participant B as Approver
-    A->>S: POST /cases (exception)
-    S->>S: collect evidence E1..En from reference data
-    S->>R: exception + evidence
-    R-->>S: proposal (action, corrections, cited evidence, confidence)
-    S->>P: check the proposal against the evidence
-    alt proposal breaks the contract
-        P-->>S: invalid
-        S->>R: use the rule-based resolver instead
-    end
-    P-->>S: AUTO_RESOLVE / NEEDS_APPROVAL / ESCALATE
-    S->>L: CASE_CREATED, PROPOSED, ROUTED
-    B->>S: POST /cases/{id}/approve
-    S->>S: refuse if the approver submitted the case
-    S->>L: APPROVED
+flowchart LR
+    F[Partner X12 file] --> P[Parser<br/>tolerant, bounded]
+    P -->|broken claim| ER[Error report]
+    P --> T[Rules triage]
+    T -->|clean| OK[Pass through]
+    T -->|exception| G[Input guard]
+    G --> R[Resolver<br/>rules or LLM, no tools]
+    R --> PO[Policy<br/>re-verifies every value]
+    PO -->|invalid| RB[Rule-based fallback] --> PO
+    PO -->|verified, low risk, not flagged| AUTO[Auto-resolved]
+    PO -->|anything else| Q[Approval queue]
+    PO -->|over limit| ADJ[Adjuster]
+    Q -->|second person| D[Approved or rejected]
+    AUTO & D & ADJ & ER --> L[(Hash-chained audit log)]
+    L --> MCP[Read-only MCP tools] --> AG[Other agents]
 ```
 
-The policy applies these rules:
+Policy rules:
 
 1. A fix is automatic only when all of these are true:
    - The action is `RESUBMIT_WITH_CORRECTION`.
    - Each corrected field is on the allow-list for the exception type (for example, only `providerNpi` for `MISSING_NPI`).
-   - Reference data supports each new value. The policy does this check itself. It does not trust the evidence that the resolver cites.
+   - Reference data supports each new value. The policy checks this itself. It does not trust the evidence that the resolver cites.
    - The amount is at or below the limit (default 1000.00).
    - The confidence is at or above the minimum (default 0.8).
+   - The input guard did not flag the case.
 2. A rejection or a void always needs a second person.
 3. An amount over the limit always goes to an adjuster.
-4. If a proposal breaks the contract, the service uses the rules instead and records the reason.
+4. If a proposal breaks the contract, the service uses the rules and records the reason.
 
-The model has no tools. It cannot change a claim. It can only return a proposal.
-
-## Exception types
-
-| Type | Evidence | Typical outcome |
-|---|---|---|
-| `MISSING_NPI` | Providers by tax id (then by name) | One active match: automatic fix. None, inactive or more than one: reject, with approval. |
-| `INVALID_CODE` | Code validity dates, code crosswalk | Replacement valid on the service date: automatic fix. Else reject, with approval. |
-| `ELIGIBILITY_MISMATCH` | Member coverage periods | Other plan covers the date: automatic fix. Else reject, with approval. |
-| `DUPLICATE_CLAIM` | Paid claims on the same day | Identical: void, with approval. Similar: adjuster. |
-| `AMOUNT_OVER_LIMIT` | Limit | Always an adjuster. |
+Design decisions: [docs/adr](docs/adr).
 
 ## Run it
 
 ### Prerequisites
 
-- JDK 21 and Maven 3.9, or Docker.
+- Docker with Compose, or JDK 21 and Maven 3.9.
 
-### Procedure: run with Docker and PostgreSQL
+### Procedure: run the full stack with Docker and PostgreSQL
 
 1. Generate the local passwords. The script writes them to `.env`. Git ignores this file.
 
@@ -88,7 +110,11 @@ The model has no tools. It cannot change a claim. It can only return a proposal.
    docker compose up -d --build --wait
    ```
 
-3. Run the smoke test.
+3. Open http://localhost:8080.
+4. Sign in as `lead`. Get the password from `.env`.
+5. Select **Partner file intake**, then **Load sample file**, then **Run intake**.
+6. Sign out. Sign in as `approver`. Approve or reject the cases in **Approval queue**.
+7. Optional: run the smoke test.
 
    ```sh
    ./docker/smoke-test.sh
@@ -96,7 +122,7 @@ The model has no tools. It cannot change a claim. It can only return a proposal.
 
 ### Procedure: run with Maven and H2
 
-1. Set the three passwords. They have no default values, so the application does not start without them.
+1. Set the three passwords. Each password must have 12 or more characters. There are no default values.
 
    ```sh
    export CLAIMS_USERS_ANALYST_PASSWORD=... CLAIMS_USERS_APPROVER_PASSWORD=... CLAIMS_USERS_LEAD_PASSWORD=...
@@ -108,6 +134,8 @@ The model has no tools. It cannot change a claim. It can only return a proposal.
    mvn spring-boot:run
    ```
 
+3. Open http://localhost:8080.
+
 ### Procedure: use an LLM resolver
 
 1. Set `CHAT_MODEL=openai`.
@@ -116,18 +144,44 @@ The model has no tools. It cannot change a claim. It can only return a proposal.
 
 Do not put a key in a file that Git tracks.
 
+### Procedure: run every check
+
+```sh
+mvn -Psecurity verify                 # tests, evaluation gate, SpotBugs + FindSecBugs
+./scripts/secret-scan.sh              # secrets in tracked files
+python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json   # known vulnerabilities
+```
+
 ## API
 
-All endpoints use HTTP basic authentication.
+All endpoints except the UI files and `/actuator/health` need HTTP basic authentication.
 
 | Method and path | Role | Result |
 |---|---|---|
-| `POST /cases` | ANALYST | Processes an exception. Sending the same exception id again returns the same case. |
-| `GET /cases/{id}`, `GET /cases/pending`, `GET /cases/{id}/audit` | any user | Reads cases and their audit entries. |
-| `POST /cases/{id}/approve`, `POST /cases/{id}/reject` | APPROVER | `403` if you submitted the case, `409` if the case is not pending. |
+| `POST /intake/x12` (`text/plain`) | ANALYST | Parses, triages and opens cases. Returns the intake report. |
+| `POST /cases` | ANALYST | Processes one exception. The same exception id again returns the same case. |
+| `GET /cases`, `GET /cases/pending`, `GET /cases/{id}` | any user | Reads cases. |
+| `GET /cases/{id}/evidence`, `GET /cases/{id}/audit` | any user | Evidence and audit entries for a case. |
+| `POST /cases/{id}/approve`, `POST /cases/{id}/reject` | APPROVER | `403` if you submitted the case, `409` if it is not pending. |
 | `GET /audit/verify` | any user | `{"intact": true}`, or the first broken entry. |
+| `GET /desk/overview`, `GET /me` | any user | Dashboard numbers; the signed-in user and roles. |
+| `POST /mcp` | any user | MCP Streamable HTTP. Read-only tools. |
+| `GET /actuator/prometheus` | APPROVER | Metrics: `desk_cases_total`, `desk_decisions_total`, `desk_fallbacks_total`, `desk_input_flagged_total`, `desk_process_seconds`. |
 
 Users: `analyst` (ANALYST), `approver` (APPROVER), `lead` (both roles, to show that roles alone cannot approve your own case).
+
+## MCP tools
+
+| Tool | Returns |
+|---|---|
+| `list_pending_cases` | Cases that wait for an approver, oldest first |
+| `get_case` | One case: proposal, route, policy notes |
+| `get_case_evidence` | The evidence behind the proposal |
+| `desk_overview` | Queue counts, rates, audit state |
+| `verify_audit_chain` | Whether the audit log is intact |
+
+Every tool is read-only and masks member ids. To connect an MCP client, point it at `http://localhost:8080/mcp`
+with an `Authorization: Basic ...` header.
 
 ## Configuration
 
@@ -135,6 +189,7 @@ Users: `analyst` (ANALYST), `approver` (APPROVER), `lead` (both roles, to show t
 |---|---|---|
 | `CLAIMS_AUTO_LIMIT` | `1000.00` | Highest amount for an automatic fix |
 | `CLAIMS_MIN_CONFIDENCE` | `0.8` | Lowest confidence for an automatic fix |
+| `CLAIMS_MAX_BODY_BYTES` | `524288` | Largest request body |
 | `CHAT_MODEL` | `none` | `openai` to use the LLM resolver |
 | `SPRING_PROFILES_ACTIVE` | (none) | `postgres` to use PostgreSQL through `CLAIMS_DB_URL`, `CLAIMS_DB_USER`, `CLAIMS_DB_PASSWORD` |
 
@@ -142,23 +197,29 @@ Users: `analyst` (ANALYST), `approver` (APPROVER), `lead` (both roles, to show t
 
 | Path | Contents |
 |---|---|
-| `src/main/java/.../domain` | Records: exception, proposal, case, status |
+| `src/main/java/.../intake` | X12 parser, rules triage, intake service |
+| `src/main/java/.../guard` | Input guard (prompt-injection tripwire) |
 | `src/main/java/.../resolve` | Reference data, evidence, rule-based and LLM resolvers |
 | `src/main/java/.../policy` | `ResolutionPolicy`: the guardrail |
-| `src/main/java/.../audit` | Hash chain and audit log |
-| `src/main/java/.../service` | `CaseService`: the workflow and separation of duties |
-| `src/main/java/.../store` | JDBC storage (H2 or PostgreSQL) |
-| `src/main/java/.../web`, `config` | REST controller, security, wiring |
-| `src/main/resources/reference` | Synthetic reference CSVs |
-| `sample-data` | Labelled exceptions for the evaluation |
-| `docs/adr` | Design decisions |
+| `src/main/java/.../service` | `CaseService`: workflow, separation of duties, metrics |
+| `src/main/java/.../audit`, `store` | Hash chain, JDBC storage (H2 or PostgreSQL) |
+| `src/main/java/.../mcp` | Read-only MCP tools |
+| `src/main/java/.../security`, `config`, `web` | Throttle, body cap, security headers, REST controllers |
+| `src/main/resources/static` | Desk UI and the sample partner file |
+| `sample-data` | Labelled exceptions and labelled X12 outcomes |
+| `docs` | ADRs, engagement write-up, evaluation report, screenshots |
+| `scripts` | Secret scan and OSV dependency scan (standard library only) |
 
 ## Limits
 
-- The audit log detects changes. It does not prevent them. For stronger protection, copy the latest hash to a separate store at intervals.
+- The X12 parser reads the subset of the 837P that the desk needs. It is not a TR3 implementation; X12 licenses the implementation guides.
 - Users are in memory and are for the demo only. Use an identity provider in production.
 - One application instance writes the audit log. More instances need a database sequence or a lock.
+- The audit log detects changes. It does not prevent them. Copy the latest hash to a separate store at intervals.
+
+![Partner file intake report](docs/images/intake.png)
 
 ## License
 
-Apache-2.0. See `LICENSE` and `NOTICE`.
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Security policy: [SECURITY.md](SECURITY.md).
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).

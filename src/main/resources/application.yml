@@ -23,6 +23,14 @@ spring:
       audio:
         speech: none
         transcription: none
+    mcp:
+      server:
+        # Read-only MCP tools at /mcp (Streamable HTTP). Same authentication as the REST API.
+        name: exception-desk
+        version: 0.2.0
+        protocol: STREAMABLE
+        type: SYNC
+        instructions: "Read-only view of the claims Exception Desk. Tools list pending cases, show one case with its evidence, and report queue health. No tool changes a case: only a human approver can, through the REST API."
     openai:
       api-key: ${OPENAI_API_KEY:not-set}
       base-url: ${OPENAI_BASE_URL:https://api.openai.com}
@@ -43,8 +51,29 @@ claims:
     approver-password: ${CLAIMS_USERS_APPROVER_PASSWORD}
     lead-password: ${CLAIMS_USERS_LEAD_PASSWORD}
 
+  # Largest request body, in bytes (the X12 intake file is the biggest legitimate body).
+  max-body-bytes: ${CLAIMS_MAX_BODY_BYTES:524288}
+  login:
+    max-failures: 5
+    lock-minutes: 5
+
+server:
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+  servlet:
+    session:
+      tracking-modes: []
+  tomcat:
+    max-swallow-size: 1MB
+
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        # health is public; prometheus needs the APPROVER role (see SecurityConfig).
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never

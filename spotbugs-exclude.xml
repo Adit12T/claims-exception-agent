@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs + FindSecBugs exclusions. Each one says why it is safe. Keep this list short and specific.
+  Run: mvn -Psecurity verify
+-->
+<FindBugsFilter>
+    <!-- Records copy their lists in the compact constructor; Spring beans hold injected collaborators. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Informational: "this class is an HTTP endpoint". Every endpoint is covered by SecurityConfig and tests. -->
+    <Match>
+        <Bug pattern="SPRING_ENDPOINT"/>
+    </Match>
+    <!-- CSRF is off on purpose: no cookies, no session, and no WWW-Authenticate challenge, so a browser never
+         holds ambient credentials that a cross-site request could ride on. ApiTest checks both conditions.
+         See SECURITY.md, "CSRF". -->
+    <Match>
+        <Class name="io.github.adit12t.claims.config.SecurityConfig"/>
+        <Bug pattern="SPRING_CSRF_PROTECTION_DISABLED,THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"/>
+    </Match>
+    <!-- Domain name from the claims business ("claim exception"), not a Java exception. Renaming breaks the API. -->
+    <Match>
+        <Class name="io.github.adit12t.claims.domain.ClaimException"/>
+        <Bug pattern="NM_CLASS_NOT_EXCEPTION"/>
+    </Match>
+    <!-- The header is read only to key the brute-force throttle; authentication itself is Spring Security's. -->
+    <Match>
+        <Class name="io.github.adit12t.claims.security.LoginThrottleFilter"/>
+        <Bug pattern="SERVLET_HEADER"/>
+    </Match>
+    <!-- The guard normalises with NFKC before every check and lower-cases with Locale.ROOT; the detector
+         cannot see the order across the two statements. Provider-name matching in ReferenceData is a
+         fallback whose result the policy re-verifies (one active provider, by NPI). -->
+    <Match>
+        <Or>
+            <Class name="io.github.adit12t.claims.guard.InputGuard"/>
+            <Class name="io.github.adit12t.claims.resolve.ReferenceData"/>
+        </Or>
+        <Bug pattern="IMPROPER_UNICODE,NORMALIZATION_AFTER_VALIDATION"/>
+    </Match>
+    <!-- The logged message is passed through ApiErrors.clean, which replaces every control and line-separator
+         character, and the stack trace is not logged. The detector does not follow the sanitiser. -->
+    <Match>
+        <Class name="io.github.adit12t.claims.web.ApiErrors"/>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+</FindBugsFilter>
