@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exception Desk</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/desk.css">
+  <script src="/desk.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7"/><path d="M10 16.5l4 4 8-9"/></svg>
+      <div>
+        <div class="brand-name">Exception Desk</div>
+        <div class="brand-sub">Northgate Brokerage · claims operations · synthetic data</div>
+      </div>
+    </div>
+    <div class="who" id="who" hidden>
+      <span class="user-chip" id="user-chip"></span>
+      <button class="link" id="sign-out" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="signin" class="signin">
+      <form id="signin-form" class="card signin-card" autocomplete="off">
+        <h1>Sign in</h1>
+        <p class="muted">Users: <code>analyst</code>, <code>approver</code>, <code>lead</code>. The passwords are in <code>.env</code>, made by <code>docker/init-secrets.sh</code>.</p>
+        <label>User name <input id="u" name="u" required maxlength="64" autocomplete="username"></label>
+        <label>Password <input id="p" name="p" type="password" required maxlength="256" autocomplete="current-password"></label>
+        <button class="primary" type="submit">Sign in</button>
+        <p class="error" id="signin-error" role="alert"></p>
+        <p class="fineprint">Credentials stay in this tab's memory only. They are not stored in cookies or local storage.</p>
+      </form>
+    </section>
+
+    <section id="desk" hidden>
+      <div class="kpis" id="kpis" aria-live="polite"></div>
+
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="queue" aria-selected="true">Approval queue</button>
+        <button role="tab" data-tab="cases" aria-selected="false">All cases</button>
+        <button role="tab" data-tab="intake" aria-selected="false">Partner file intake</button>
+      </nav>
+
+      <div class="workspace">
+        <aside class="list" id="list"></aside>
+        <article class="detail" id="detail">
+          <div class="empty">Select a case to see the proposal, the evidence and the audit trail.</div>
+        </article>
+      </div>
+
+      <div class="intake" id="intake" hidden>
+        <div class="card">
+          <div class="row spread">
+            <div>
+              <h2>Partner file intake</h2>
+              <p class="muted">Paste an 837P-shaped X12 file. Rules triage every claim; only exceptions become cases.</p>
+            </div>
+            <button class="ghost" id="load-sample" type="button">Load sample file</button>
+          </div>
+          <textarea id="x12" spellcheck="false" maxlength="524288" placeholder="ISA*00*...~"></textarea>
+          <div class="row">
+            <button class="primary" id="run-intake" type="button">Run intake</button>
+            <span class="muted" id="intake-hint"></span>
+          </div>
+        </div>
+        <div id="intake-result"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">Apache-2.0 · synthetic data only · <a href="https://github.com/Adit12T/claims-exception-agent" rel="noopener noreferrer">source</a></footer>
+</body>
+</html>

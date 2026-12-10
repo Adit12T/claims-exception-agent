@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 public class InMemoryCaseRepository implements CaseRepository {
 
@@ -27,5 +28,16 @@ public class InMemoryCaseRepository implements CaseRepository {
     public List<ExceptionCase> findByStatus(CaseStatus status) {
         return cases.values().stream().filter(c -> c.status() == status)
                 .sorted(Comparator.comparing(ExceptionCase::createdAt)).toList();
+    }
+
+    @Override
+    public List<ExceptionCase> recent(int limit) {
+        return cases.values().stream().sorted(Comparator.comparing(ExceptionCase::createdAt).reversed()
+                .thenComparing(ExceptionCase::caseId)).limit(limit).toList();
+    }
+
+    @Override
+    public Map<CaseStatus, Long> countByStatus() {
+        return cases.values().stream().collect(Collectors.groupingBy(ExceptionCase::status, Collectors.counting()));
     }
 }

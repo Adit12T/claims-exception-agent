@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.github.adit12t.claims.resolve.Evidence;
 
 import java.security.Principal;
 import java.util.List;
@@ -41,6 +43,18 @@ public class CaseController {
     @GetMapping("/cases/pending")
     public List<ExceptionCase> pending() {
         return service.pending();
+    }
+
+    /** Newest cases first, for the desk's case list. */
+    @GetMapping("/cases")
+    public List<ExceptionCase> recent(@RequestParam(defaultValue = "50") int limit) {
+        return service.recent(limit);
+    }
+
+    /** The evidence the resolver and the policy saw for this case. */
+    @GetMapping("/cases/{caseId}/evidence")
+    public ResponseEntity<List<Evidence>> evidence(@PathVariable String caseId) {
+        return ResponseEntity.of(service.find(caseId).map(service::evidence));
     }
 
     @GetMapping("/cases/{caseId}")
@@ -73,10 +87,6 @@ public class CaseController {
                 .orElseGet(() -> Map.of("intact", true, "entries", all.size()));
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, NullPointerException.class})
-    ResponseEntity<Map<String, String>> badRequest(RuntimeException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));
-    }
 
     private static ResponseEntity<?> respond(DecisionResult r) {
         if (r.error() == null) {

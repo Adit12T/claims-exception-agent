@@ -4,6 +4,7 @@ import io.github.adit12t.claims.domain.CaseStatus;
 import io.github.adit12t.claims.domain.ExceptionCase;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface CaseRepository {
@@ -13,4 +14,9 @@ public interface CaseRepository {
     Optional<ExceptionCase> find(String caseId);
 
     List<ExceptionCase> findByStatus(CaseStatus status);
+
+    /** Newest first. */
+    List<ExceptionCase> recent(int limit);
+
+    Map<CaseStatus, Long> countByStatus();
 }

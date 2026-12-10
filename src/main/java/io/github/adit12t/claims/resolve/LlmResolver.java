@@ -44,11 +44,15 @@ public class LlmResolver implements Resolver {
         return new Proposal(a.action(), a.corrections(), a.rationale(), a.evidence(), a.confidence(), NAME);
     }
 
+    /** The model gets no member id: it does not need one to propose a fix (data minimisation). */
+    static final String MEMBER = "[member]";
+
     static String userMessage(ClaimException ex, List<Evidence> evidence) {
-        return "Exception " + ex.type() + " on claim " + ex.claimId() + ": member " + ex.memberId() + ", plan "
+        String message = "Exception " + ex.type() + " on claim " + ex.claimId() + ": member " + MEMBER + ", plan "
                 + ex.planId() + ", provider \"" + ex.providerName() + "\" tax id " + ex.providerTaxId() + " NPI "
                 + ex.providerNpi() + ", code " + ex.procedureCode() + ", service date " + ex.serviceDate()
                 + ", amount " + ex.amount() + "\n\nEvidence:\n"
                 + evidence.stream().map(e -> e.id() + ": " + e.text()).collect(Collectors.joining("\n"));
+        return ex.memberId().isBlank() ? message : message.replace(ex.memberId(), MEMBER);
     }
 }

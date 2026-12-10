@@ -1,5 +1,12 @@
-claims-exception-agent
+Exception Desk (claims-exception-agent)
 Copyright 2026 Aditya Tripathi
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It contains no employer code, data or configuration; all sample data is synthetic.
+NPIs in the sample data use the 1999 prefix and are not real provider numbers.
+
+The X12 parser reads a subset of 837P-shaped segments. It does not include or reproduce the X12 TR3
+implementation guides, which are licensed by X12 (https://x12.org/licensing).
+
+Dependencies are listed in the CycloneDX SBOM built by `mvn package`
+(target/classes/META-INF/sbom/application.cdx.json); each keeps its own license.

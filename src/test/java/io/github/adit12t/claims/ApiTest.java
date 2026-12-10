@@ -13,13 +13,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** End to end over HTTP: roles, separation of duties and the audit chain, on the real Spring context. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        "claims.users.analyst-password=test-analyst",
-        "claims.users.approver-password=test-approver",
-        "claims.users.lead-password=test-lead"})
+        "claims.users.analyst-password=analyst-pass-123",
+        "claims.users.approver-password=approver-pass-123",
+        "claims.users.lead-password=lead-pass-123"})
 class ApiTest {
 
     private static final String X003 = """
@@ -36,12 +37,20 @@ class ApiTest {
     private final HttpClient http = HttpClient.newHttpClient();
 
     private HttpResponse<String> call(String method, String path, String user, String body) throws Exception {
+        return call(method, path, user, body, "application/json");
+    }
+
+    private HttpResponse<String> call(String method, String path, String user, String body, String contentType,
+                                      String... headers) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Content-Type", "application/json")
+                .header("Content-Type", contentType)
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         if (user != null) {
-            String token = user + ":test-" + user;
+            String token = user + ":" + user + "-pass-123";
             b.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.UTF_8)));
+        }
+        if (headers.length > 0) {
+            b.headers(headers);
         }
         return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -84,5 +93,87 @@ class ApiTest {
     @Test
     void invalidInputIsABadRequest() throws Exception {
         assertEquals(400, call("POST", "/cases", "analyst", X001.replace("90.00", "-1")).statusCode());
+    }
+
+    @Test
+    void securityHeadersAndNoBrowserCredentialChallenge() throws Exception {
+        HttpResponse<String> page = call("GET", "/", null, null);
+        assertEquals(200, page.statusCode());
+        assertTrue(page.body().contains("Exception Desk"));
+        String csp = page.headers().firstValue("Content-Security-Policy").orElse("");
+        assertTrue(csp.contains("script-src 'self'") && csp.contains("frame-ancestors 'none'"), csp);
+        assertFalse(csp.contains("unsafe-inline"), csp);
+        assertEquals("nosniff", page.headers().firstValue("X-Content-Type-Options").orElse(""));
+        assertEquals("DENY", page.headers().firstValue("X-Frame-Options").orElse(""));
+        assertEquals("no-referrer", page.headers().firstValue("Referrer-Policy").orElse(""));
+
+        HttpResponse<String> denied = call("GET", "/cases/pending", null, null);
+        assertEquals(401, denied.statusCode());
+        // No challenge: a browser never caches basic credentials, so a cross-site request carries none.
+        assertTrue(denied.headers().firstValue("WWW-Authenticate").isEmpty());
+        assertTrue(call("GET", "/cases/pending", "analyst", null).headers().firstValue("Set-Cookie").isEmpty());
+    }
+
+    @Test
+    void passwordGuessingIsThrottled() throws Exception {
+        String bad = "Basic " + Base64.getEncoder().encodeToString("mallory:guess".getBytes(StandardCharsets.UTF_8));
+        int last = 0;
+        for (int i = 0; i < 6; i++) {
+            last = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/me"))
+                    .header("Authorization", bad).build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+        }
+        assertEquals(429, last);
+    }
+
+    @Test
+    void oversizedBodiesAreRefused() throws Exception {
+        String huge = "CLM*A*1~".repeat(80_000);
+        assertEquals(413, call("POST", "/intake/x12", "analyst", huge, "text/plain").statusCode());
+    }
+
+    @Test
+    void intakeTurnsAPartnerFileIntoCases() throws Exception {
+        String file = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/static/samples/northgate-837.x12"))
+                .replace("N-0", "API-N-0");
+        assertEquals(403, call("POST", "/intake/x12", "approver", file, "text/plain").statusCode());
+        HttpResponse<String> r = call("POST", "/intake/x12", "analyst", file, "text/plain");
+        assertEquals(200, r.statusCode(), r.body());
+        assertTrue(r.body().contains("\"claimsRead\":10"), r.body());
+        assertTrue(r.body().contains("CASE-X12-API-N-012"), r.body());
+
+        HttpResponse<String> overview = call("GET", "/desk/overview", "analyst", null);
+        assertTrue(overview.body().contains("\"auditIntact\":true"), overview.body());
+        assertTrue(call("GET", "/cases/CASE-X12-API-N-009/evidence", "analyst", null).body().contains("PLAN-C"));
+    }
+
+    @Test
+    void metricsNeedTheApproverRole() throws Exception {
+        assertEquals(401, call("GET", "/actuator/prometheus", null, null).statusCode());
+        assertEquals(403, call("GET", "/actuator/prometheus", "analyst", null).statusCode());
+        call("POST", "/cases", "analyst", X001.replace("API-001", "API-M1"));
+        HttpResponse<String> m = call("GET", "/actuator/prometheus", "approver", null);
+        assertEquals(200, m.statusCode());
+        assertTrue(m.body().contains("desk_cases_total"), m.body().lines().filter(l -> l.startsWith("desk")).toList().toString());
+    }
+
+    @Test
+    void mcpEndpointNeedsAuthAndOffersOnlyReadOnlyTools() throws Exception {
+        String init = """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+                 "capabilities":{},"clientInfo":{"name":"api-test","version":"1"}}}""";
+        String accept = "application/json, text/event-stream";
+        assertEquals(401, call("POST", "/mcp", null, init, "application/json", "Accept", accept).statusCode());
+
+        HttpResponse<String> ok = call("POST", "/mcp", "analyst", init, "application/json", "Accept", accept);
+        assertEquals(200, ok.statusCode(), ok.body());
+        assertTrue(ok.body().contains("exception-desk"), ok.body());
+        String session = ok.headers().firstValue("Mcp-Session-Id").orElseThrow();
+        call("POST", "/mcp", "analyst", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+                "application/json", "Accept", accept, "Mcp-Session-Id", session);
+        HttpResponse<String> tools = call("POST", "/mcp", "analyst", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+                "application/json", "Accept", accept, "Mcp-Session-Id", session);
+        assertTrue(tools.body().contains("list_pending_cases"), tools.body());
+        assertTrue(tools.body().contains("\"readOnlyHint\":true"), tools.body());
+        assertFalse(tools.body().matches("(?s).*\"name\":\"(approve|reject|void|submit)[^\"]*\".*"), tools.body());
     }
 }

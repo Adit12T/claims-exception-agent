@@ -73,6 +73,27 @@ public final class ReferenceData {
         return autoLimit;
     }
 
+    /** True when the NPI belongs to a known, active provider. */
+    public boolean isActiveProvider(String npi) {
+        return npi != null && providers.stream().anyMatch(p -> p.npi().equals(npi) && p.active());
+    }
+
+    /** True when the code exists and is valid on the day. */
+    public boolean isCodeValidOn(String code, LocalDate day) {
+        return code != null && codes.stream().anyMatch(c -> c.code().equals(code) && c.validOn(day));
+    }
+
+    /** True when the member has this plan on the day. */
+    public boolean planCovers(String memberId, String planId, LocalDate day) {
+        return planId != null && coverage.stream()
+                .anyMatch(c -> c.memberId().equals(memberId) && c.planId().equals(planId) && c.covers(day));
+    }
+
+    /** True when any claim for the member on the same day was already paid. */
+    public boolean hasPaidClaimOn(String memberId, LocalDate day) {
+        return paidClaims.stream().anyMatch(c -> c.memberId().equals(memberId) && c.serviceDate().equals(day));
+    }
+
     /** Every fact that bears on this exception, numbered E1, E2, ... in a stable order. */
     public List<Evidence> evidenceFor(ClaimException ex) {
         List<Evidence> out = new ArrayList<>();

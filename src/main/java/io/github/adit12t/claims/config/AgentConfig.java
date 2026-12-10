@@ -1,6 +1,9 @@
 package io.github.adit12t.claims.config;
 
 import io.github.adit12t.claims.audit.AuditLog;
+import io.github.adit12t.claims.intake.ClaimTriage;
+import io.github.adit12t.claims.intake.IntakeService;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.github.adit12t.claims.policy.ResolutionPolicy;
 import io.github.adit12t.claims.resolve.LlmResolver;
 import io.github.adit12t.claims.resolve.ReferenceData;
@@ -59,7 +62,12 @@ public class AgentConfig {
 
     @Bean
     CaseService caseService(ReferenceData reference, Resolver resolver, ResolutionPolicy policy, CaseRepository cases,
-                            AuditLog audit, Clock clock) {
-        return new CaseService(reference, resolver, policy, cases, audit, clock);
+                            AuditLog audit, Clock clock, MeterRegistry meters) {
+        return new CaseService(reference, resolver, policy, cases, audit, clock, meters);
+    }
+
+    @Bean
+    IntakeService intakeService(ReferenceData reference, CaseService cases, AuditLog audit) {
+        return new IntakeService(new ClaimTriage(reference), cases, audit);
     }
 }
