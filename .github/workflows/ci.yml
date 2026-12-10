@@ -54,9 +54,12 @@ jobs:
       - name: Check every dependency against the OSV vulnerability database
         run: python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json
 
+  # Needs the repository's Dependency graph (Settings > Code security). Until it is on, this job reports
+  # and does not block; the OSV scan in supply-chain is the blocking dependency check.
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
