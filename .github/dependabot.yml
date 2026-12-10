@@ -13,6 +13,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Use LTS (long-term support) Java only: 25, 29, 33. Skip the short-lived releases in between.
+    ignore:
+      - dependency-name: eclipse-temurin
+        versions: [">= 26, < 29", ">= 30, < 33"]
+      # The build image tag pairs Maven with a JDK (for example 3.9-eclipse-temurin-21). Dependabot cannot
+      # limit the JDK part to LTS, so this image is updated by hand. It is the build stage only; it is not
+      # in the shipped image.
+      - dependency-name: maven
   - package-ecosystem: docker-compose
     directory: /
     schedule:
