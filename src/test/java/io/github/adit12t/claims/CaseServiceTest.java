@@ -4,6 +4,7 @@ import io.github.adit12t.claims.audit.AuditChain;
 import io.github.adit12t.claims.audit.InMemoryAuditLog;
 import io.github.adit12t.claims.domain.Action;
 import io.github.adit12t.claims.domain.CaseStatus;
+import io.github.adit12t.claims.domain.ClaimException;
 import io.github.adit12t.claims.domain.ExceptionCase;
 import io.github.adit12t.claims.domain.Proposal;
 import io.github.adit12t.claims.policy.ResolutionPolicy;
@@ -14,6 +15,7 @@ import io.github.adit12t.claims.service.CaseService.DecisionError;
 import io.github.adit12t.claims.service.InMemoryCaseRepository;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -22,6 +24,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CaseServiceTest {
@@ -63,6 +66,21 @@ class CaseServiceTest {
         ExceptionCase first = s.process(Fixtures.byId("X-008"), "analyst");
         assertEquals(first, s.process(Fixtures.byId("X-008"), "analyst"));
         assertEquals(3, audit.forCase(first.caseId()).size());
+    }
+
+    @Test
+    void sameExceptionIdWithOtherDataIsAConflict() {
+        CaseService s = service(new RuleBasedResolver());
+        ClaimException x = Fixtures.byId("X-008");
+        s.process(x, "analyst");
+        ClaimException sameAmountOtherScale = new ClaimException(x.id(), x.claimId(), x.type(), x.memberId(), x.planId(),
+                x.providerName(), x.providerTaxId(), x.providerNpi(), x.procedureCode(), x.serviceDate(),
+                x.amount().setScale(1));   // 180.0 is the same amount as 180.00
+        assertEquals("CASE-X-008", s.process(sameAmountOtherScale, "analyst").caseId());
+        ClaimException changed = new ClaimException(x.id(), x.claimId(), x.type(), x.memberId(), x.planId(),
+                x.providerName(), x.providerTaxId(), x.providerNpi(), x.procedureCode(), x.serviceDate(),
+                new BigDecimal("9000.00"));
+        assertThrows(CaseService.ConflictException.class, () -> s.process(changed, "analyst"));
     }
 
     @Test

@@ -36,6 +36,13 @@ public class ApiErrors {
                 return tooLarge(e);
             }
         }
+        // A domain record refused a value (negative amount, bad id, missing field): that message is ours.
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
+            if ((t instanceof IllegalArgumentException || t instanceof NullPointerException) && fromDomain(t)) {
+                String message = t instanceof NullPointerException ? t.getMessage() + " is required" : t.getMessage();
+                return ResponseEntity.badRequest().body(Map.of("error", clean(message)));
+            }
+        }
         return ResponseEntity.badRequest().body(Map.of("error", "request body or parameter is not valid"));
     }
 
@@ -57,6 +64,17 @@ public class ApiErrors {
     @ExceptionHandler(RequestTooLargeException.class)
     ResponseEntity<Map<String, String>> tooLarge(Exception e) {
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).body(Map.of("error", "request body is too large"));
+    }
+
+    /** Thrown by a constructor in the domain package (Objects.requireNonNull is one frame below it). */
+    private static boolean fromDomain(Throwable t) {
+        StackTraceElement[] frames = t.getStackTrace();
+        for (int i = 0; i < Math.min(3, frames.length); i++) {
+            if (frames[i].getClassName().startsWith("io.github.adit12t.claims.domain.")) {
+                return t.getMessage() != null;
+            }
+        }
+        return false;
     }
 
     static String clean(String s) {

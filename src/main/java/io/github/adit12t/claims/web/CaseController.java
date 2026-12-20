@@ -88,6 +88,11 @@ public class CaseController {
     }
 
 
+    @ExceptionHandler(CaseService.ConflictException.class)
+    ResponseEntity<Map<String, String>> conflict(CaseService.ConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    }
+
     private static ResponseEntity<?> respond(DecisionResult r) {
         if (r.error() == null) {
             return ResponseEntity.ok(r.result());

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -35,6 +36,13 @@ public class CaseService {
     public enum DecisionError { NOT_FOUND, NOT_PENDING, SELF_APPROVAL }
 
     public record DecisionResult(ExceptionCase result, DecisionError error) {}
+
+    /** The exception id was processed before with different data. Returning the old case would hide that. */
+    public static final class ConflictException extends RuntimeException {
+        public ConflictException(String message) {
+            super(message);
+        }
+    }
 
     private final ReferenceData reference;
     private final Resolver resolver;
@@ -92,6 +100,10 @@ public class CaseService {
         String caseId = "CASE-" + ex.id();
         Optional<ExceptionCase> existing = cases.find(caseId);
         if (existing.isPresent()) {
+            if (!sameData(existing.get().exception(), ex)) {
+                audit.append(caseId, "REPLAY_REFUSED", submittedBy, "same exception id, different data");
+                throw new ConflictException("exception " + ex.id() + " was already processed with different data");
+            }
             return existing.get();
         }
         audit.append(caseId, "CASE_CREATED", submittedBy, ex.type() + " on claim " + ex.claimId());
@@ -150,6 +162,14 @@ public class CaseService {
         meters.counter("desk.cases", "route", route.name(), "resolver", proposal.resolver(), "type", ex.type().name())
                 .increment();
         return c;
+    }
+
+    /** Equal except for the scale of the amount (90.0 and 90.00 are the same amount). */
+    static boolean sameData(ClaimException a, ClaimException b) {
+        return a.amount().compareTo(b.amount()) == 0
+                && Objects.equals(a, new ClaimException(b.id(), b.claimId(), b.type(), b.memberId(), b.planId(),
+                        b.providerName(), b.providerTaxId(), b.providerNpi(), b.procedureCode(), b.serviceDate(),
+                        a.amount()));
     }
 
     public DecisionResult approve(String caseId, String approver, String note) {

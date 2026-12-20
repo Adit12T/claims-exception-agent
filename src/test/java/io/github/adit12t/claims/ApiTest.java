@@ -92,7 +92,21 @@ class ApiTest {
 
     @Test
     void invalidInputIsABadRequest() throws Exception {
-        assertEquals(400, call("POST", "/cases", "analyst", X001.replace("90.00", "-1")).statusCode());
+        HttpResponse<String> negative = call("POST", "/cases", "analyst", X001.replace("90.00", "-1"));
+        assertEquals(400, negative.statusCode());
+        assertTrue(negative.body().contains("amount must not be negative"), negative.body());
+        HttpResponse<String> missing = call("POST", "/cases", "analyst", "{\"id\":\"API-X\",\"type\":\"MISSING_NPI\"}");
+        assertEquals(400, missing.statusCode());
+        assertTrue(missing.body().contains("claimId is required"), missing.body());
+    }
+
+    @Test
+    void replayWithOtherDataIsAConflict() throws Exception {
+        String original = X001.replace("API-001", "API-REPLAY");
+        assertEquals(200, call("POST", "/cases", "analyst", original).statusCode());
+        assertEquals(200, call("POST", "/cases", "analyst", original).statusCode());
+        HttpResponse<String> changed = call("POST", "/cases", "analyst", original.replace("90.00", "900.00"));
+        assertEquals(409, changed.statusCode(), changed.body());
     }
 
     @Test
