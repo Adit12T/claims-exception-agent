@@ -36,7 +36,7 @@ From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/
 | Prompt-injection payloads in partner data (8 techniques) | 0 automatic | **0**; 8 / 8 flagged, 0 sent to the model |
 | SpotBugs + FindSecBugs (threshold Low) | 0 | **0** |
 | Dependencies with known vulnerabilities (OSV, 167 components) | 0 | **0** |
-| Tests | all pass | **55 pass** |
+| Tests | all pass | **58 pass** |
 
 ## Features
 

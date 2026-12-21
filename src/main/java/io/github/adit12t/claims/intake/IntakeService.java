@@ -57,7 +57,7 @@ public class IntakeService {
                 ExceptionCase result = cases.process(ex, submittedBy);
                 raised.add(new Raised(c.claimId(), type.get(), result.caseId(), result.status().name(),
                         result.route().name()));
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException | CaseService.ConflictException e) {
                 errors.add(new ParseError(0, c.claimId(), e.getMessage()));
             }
         }

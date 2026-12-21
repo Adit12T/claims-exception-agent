@@ -202,6 +202,10 @@ public final class X12ClaimParser {
             }
         }
         finish(draft, ctx, claims, errors);
+        if (claims.isEmpty() && errors.isEmpty()) {
+            // Without this, a file that is not an 837 at all reads as "0 claims, nothing wrong".
+            errors.add(new ParseError(0, null, "no claims found: the file has no CLM segments (is it an 837 file?)"));
+        }
         return new Result(claims, errors, Math.min(index, MAX_SEGMENTS));
     }
 

@@ -85,4 +85,12 @@ class X12ClaimParserTest {
         String badIsa = "ISA*00*" + " ".repeat(98) + "A";
         assertTrue(parser.parse(badIsa).errors().get(0).message().contains("separators"));
     }
+
+    @Test
+    void aFileWithoutClaimsSaysSo() {
+        var r = parser.parse("hello, this is not X12 at all");
+        assertEquals(0, r.claims().size());
+        assertEquals(1, r.errors().size());
+        assertTrue(r.errors().get(0).message().startsWith("no claims found"), r.errors().toString());
+    }
 }
