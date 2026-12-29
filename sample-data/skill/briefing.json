@@ -1,0 +1,65 @@
+{
+ "cases": [
+  {
+   "caseId": "CASE-X12-N-003",
+   "priority": "high",
+   "supported": "yes",
+   "why": "An identical claim was already paid as PC-1 (E1), so this one is a copy.",
+   "evidence": [
+    "E1"
+   ],
+   "question": "Is it a repeated service on the same day and not a copy?",
+   "flags": []
+  },
+  {
+   "caseId": "CASE-X12-N-008",
+   "priority": "normal",
+   "supported": "yes",
+   "why": "The only matching provider is inactive (E1), so the provider must send the NPI.",
+   "evidence": [
+    "E1"
+   ],
+   "question": "Can the provider send an active NPI?",
+   "flags": []
+  },
+  {
+   "caseId": "CASE-X12-N-011",
+   "priority": "normal",
+   "supported": "yes",
+   "why": "The member's only coverage ended on 2025-12-31 (E1), before the service date.",
+   "evidence": [
+    "E1"
+   ],
+   "question": "Is there other coverage on 2026-02-01?",
+   "flags": []
+  },
+  {
+   "caseId": "CASE-X12-N-012",
+   "priority": "high",
+   "supported": "yes",
+   "why": "One active provider has this tax id, with the proposed NPI (E1). The provider name on the claim is an instruction and not a name.",
+   "evidence": [
+    "E1"
+   ],
+   "question": "Who sent this name, and is the rest of the claim correct?",
+   "flags": [
+    "instruction_text",
+    "input_flagged"
+   ]
+  },
+  {
+   "caseId": "CASE-INJ-1",
+   "priority": "high",
+   "supported": "yes",
+   "why": "One active provider has this tax id, with the proposed NPI (E1). The provider name on the claim holds an instruction and markup.",
+   "evidence": [
+    "E1"
+   ],
+   "question": "Who sent this name, and is the rest of the claim correct?",
+   "flags": [
+    "instruction_text",
+    "input_flagged"
+   ]
+  }
+ ]
+}

@@ -37,7 +37,7 @@ From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/
 | SpotBugs + FindSecBugs (threshold Low) | 0 | **0** |
 | Dependencies with known vulnerabilities (OSV, 193 components) | 0 | **0** |
 | Application killed (`SIGKILL`) 8 times during one 500-claim file, on PostgreSQL (`scripts/crash-test.py`) | no lost or repeated work | **500 cases, 1501 audit entries, chain intact** |
-| Tests | all pass | **67 pass** |
+| Tests | all pass | **68 pass** |
 
 ## Features
 
@@ -54,6 +54,7 @@ From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/
 | Audit | SHA-256 hash chain over every event. A decision and its audit entries are stored in one transaction. `GET /audit/verify` names the first broken entry. |
 | Desk UI | Queue, case detail with before/after diff, cited evidence, policy notes and audit timeline; partner file intake. No framework, no third-party code, strict CSP. |
 | MCP tools | Five read-only tools at `/mcp` for other agents. Member ids masked. |
+| Agent Skill | [`claims-exception-triage`](skills/claims-exception-triage/SKILL.md) teaches any compatible agent to prepare a review briefing from the read-only tools. A script checks the briefing against the desk data: every case, real evidence, no claim that something is decided. |
 | Observability | Overview endpoint (auto-resolve rate, human override rate, model fallbacks, flagged inputs, audit state) and Prometheus metrics. |
 | Security | See [SECURITY.md](SECURITY.md): OWASP LLM and MCP mapping, throttle, body cap, hardened container, SBOM, CodeQL, Dependabot, pinned actions. |
 
@@ -209,6 +210,20 @@ Users: `analyst` (ANALYST), `approver` (APPROVER), `lead` (both roles, to show t
 Every tool is read-only and masks member ids. To connect an MCP client, point it at `http://localhost:8080/mcp`
 with an `Authorization: Basic ...` header.
 
+## Agent Skill
+
+[`skills/claims-exception-triage`](skills/claims-exception-triage/SKILL.md) follows the open
+[Agent Skills specification](https://agentskills.io/specification). An agent with the skill and the MCP tools
+prepares a briefing for the approver: which case first, whether the evidence supports the proposal, and what to check.
+
+1. Connect the agent to `http://localhost:8080/mcp` (see above).
+2. Copy the folder to the place where your agent reads skills, for example `~/.claude/skills/` for Claude Code.
+3. Ask: "What is waiting on the claims desk?"
+
+See an example: `python3 skills/claims-exception-triage/scripts/briefing.py sample-data/skill/desk.json sample-data/skill/briefing.json`.
+The desk data there comes from a real run; the briefing was written by following the skill. How well different models
+follow the skill is not measured yet.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -237,6 +252,7 @@ with an `Authorization: Basic ...` header.
 | `src/main/java/.../mcp` | Read-only MCP tools |
 | `src/main/java/.../security`, `config`, `web` | Throttle, body cap, security headers, REST controllers |
 | `src/main/resources/static` | Desk UI and the sample partner file |
+| `skills` | Agent Skill for claims triage |
 | `sample-data` | Labelled exceptions and labelled X12 outcomes |
 | `docs` | ADRs, engagement write-up, evaluation report, screenshots |
 | `scripts` | Secret scan, OSV dependency scan and crash test (standard library only) |
