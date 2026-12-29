@@ -2,7 +2,7 @@
 # Then open http://localhost:8080 (bound to localhost only).
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine   # data from version 17: run ./docker/upgrade-postgres.sh first
     environment:
       POSTGRES_DB: claims
       POSTGRES_USER: claims
@@ -14,7 +14,7 @@ services:
     security_opt:
       - no-new-privileges:true
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata19:/var/lib/postgresql   # from version 18 on, the image keeps its data one level higher
 
   agent:
     build: .
@@ -44,4 +44,4 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
 
 volumes:
-  pgdata:
+  pgdata19:

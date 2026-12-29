@@ -123,6 +123,22 @@ Design decisions: [docs/adr](docs/adr).
    ./docker/smoke-test.sh
    ```
 
+### Procedure: upgrade local data from PostgreSQL 17
+
+The stack uses PostgreSQL 19. Do this only if you ran the stack before the change from version 17.
+
+1. Copy the data. The script does not change or delete the old volume.
+
+   ```sh
+   ./docker/upgrade-postgres.sh
+   ```
+
+2. Start the stack as before.
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
 ### Procedure: run with Maven and H2
 
 1. Set the three passwords. Each password must have 12 or more characters. There are no default values.
