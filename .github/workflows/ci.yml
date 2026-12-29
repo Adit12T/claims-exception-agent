@@ -92,7 +92,7 @@ jobs:
           - {runner: temporal, kills: 2}   # Temporal waits 60 s for a missing heartbeat after each kill
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: claims
           POSTGRES_USER: claims
@@ -154,6 +154,8 @@ jobs:
         run: docker compose up -d --build --wait --wait-timeout 300
       - name: Smoke test
         run: ./docker/smoke-test.sh
+      - name: Upgrade from PostgreSQL 17 keeps the data
+        run: ./docker/upgrade-test.sh
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color
