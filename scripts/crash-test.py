@@ -4,7 +4,7 @@
 Needs Java 21, a built jar and an EMPTY PostgreSQL database (CLAIMS_DB_URL, CLAIMS_DB_USER, CLAIMS_DB_PASSWORD).
 Set CLAIMS_INTAKE_RUNNER=temporal to test the Temporal runner. Uses the Python standard library only.
 
-    mvn -q -DskipTests package && python3 scripts/crash-test.py --kills 5
+    mvn -q -DskipTests package && python3 scripts/crash-test.py --kills 8
 """
 import argparse
 import base64
@@ -68,7 +68,7 @@ class App:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claims", type=int, default=500)
-    parser.add_argument("--kills", type=int, default=5)
+    parser.add_argument("--kills", type=int, default=8)
     parser.add_argument("--port", type=int, default=18080)
     args = parser.parse_args()
     app = App(args.port)
@@ -81,7 +81,7 @@ def main() -> None:
         if job["state"] != "RUNNING":
             break
         # Kill only after progress since the last start, at a random moment, so that each kill interrupts real work.
-        if len(kills) < args.kills and job["claimsDone"] > (kills[-1] if kills else 0) and random.random() < 0.3:
+        if len(kills) < args.kills and job["claimsDone"] > (kills[-1] if kills else 0) and random.random() < 0.5:
             app.kill()
             kills.append(job["claimsDone"])
             print(f"killed with {job['claimsDone']} of {job['claimsTotal']} claims recorded as done")

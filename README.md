@@ -36,8 +36,8 @@ From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/
 | Prompt-injection payloads in partner data (8 techniques) | 0 automatic | **0**; 8 / 8 flagged, 0 sent to the model |
 | SpotBugs + FindSecBugs (threshold Low) | 0 | **0** |
 | Dependencies with known vulnerabilities (OSV, 193 components) | 0 | **0** |
-| Application killed (`SIGKILL`) 4 times during one 500-claim file, on PostgreSQL (`scripts/crash-test.py`) | no lost or repeated work | **500 cases, 1501 audit entries, chain intact** |
-| Tests | all pass | **66 pass** |
+| Application killed (`SIGKILL`) 8 times during one 500-claim file, on PostgreSQL (`scripts/crash-test.py`) | no lost or repeated work | **500 cases, 1501 audit entries, chain intact** |
+| Tests | all pass | **67 pass** |
 
 ## Features
 
@@ -165,7 +165,7 @@ Temporal sees only the job id. Claim data stays in the application's database.
 2. Run the test. It kills the process at random moments, starts it again and checks every case and audit entry.
 
    ```sh
-   mvn -q -DskipTests package && python3 scripts/crash-test.py --kills 5
+   mvn -q -DskipTests package && python3 scripts/crash-test.py --kills 8
    ```
 
 ### Procedure: run every check

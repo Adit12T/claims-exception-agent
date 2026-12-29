@@ -54,8 +54,9 @@ public class IntakeJobStore {
         return jdbc.sql("select attempts from intake_job where job_id = ?").param(jobId).query(Integer.class).single();
     }
 
+    /** Progress sets the attempts back to zero: many restarts are fine as long as the job moves on. */
     public void progress(String jobId, int done) {
-        jdbc.sql("update intake_job set claims_done = ? where job_id = ? and state = ? and claims_done < ?")
+        jdbc.sql("update intake_job set claims_done = ?, attempts = 0 where job_id = ? and state = ? and claims_done < ?")
                 .params(done, jobId, State.RUNNING.name(), done).update();
     }
 

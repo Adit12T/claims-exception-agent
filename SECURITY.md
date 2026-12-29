@@ -59,7 +59,7 @@ challenge, so a browser holds no credentials that a cross-site request could use
 
 | Check | How to run it | Result at the time of the last release |
 |---|---|---|
-| Unit, HTTP, MCP, crash and red-team tests (66) | `mvn verify` | All pass |
+| Unit, HTTP, MCP, crash and red-team tests (67) | `mvn verify` | All pass |
 | Evaluation gate | `mvn verify` (writes `target/eval-report.md`) | 0 false automatic fixes, 0 successful attacks |
 | Static analysis: SpotBugs + FindSecBugs, threshold Low | `mvn -Psecurity verify` | 0 findings. Each exclusion in `spotbugs-exclude.xml` says why it is safe. |
 | Dependency vulnerabilities: every SBOM component against OSV | `mvn -q -DskipTests package && python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json` | 193 components, 0 known vulnerabilities |

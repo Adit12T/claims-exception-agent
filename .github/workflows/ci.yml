@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: local, kills: 5}
+          - {runner: local, kills: 8}
           - {runner: temporal, kills: 2}   # Temporal waits 60 s for a missing heartbeat after each kill
     services:
       postgres:
@@ -84,7 +84,7 @@ jobs:
         env:
           POSTGRES_DB: claims
           POSTGRES_USER: claims
-          POSTGRES_PASSWORD: ci-only-throwaway
+          POSTGRES_HOST_AUTH_METHOD: trust   # reachable from this runner only
         ports: ["127.0.0.1:5432:5432"]
         options: --health-cmd "pg_isready -U claims -d claims" --health-interval 5s --health-retries 10
     steps:
@@ -109,7 +109,7 @@ jobs:
         env:
           CLAIMS_DB_URL: jdbc:postgresql://127.0.0.1:5432/claims
           CLAIMS_DB_USER: claims
-          CLAIMS_DB_PASSWORD: ci-only-throwaway
+          CLAIMS_DB_PASSWORD: ${{ github.run_id }}   # not checked, but the application needs a value
           CLAIMS_INTAKE_RUNNER: ${{ matrix.runner }}
         run: python3 scripts/crash-test.py --kills ${{ matrix.kills }}
       - name: Application log on failure

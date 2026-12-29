@@ -110,6 +110,20 @@ class CrashRecoveryTest {
     }
 
     @Test
+    void manyRestartsAreFineWhileTheJobMovesOn() {
+        Desk d = new Desk();
+        String id = d.submit();
+        for (int restart = 0; restart < 3; restart++) {
+            for (int i = 0; i < LocalIntakeRunner.MAX_ATTEMPTS - 1; i++) {
+                d.jobs.countAttempt(id);
+            }
+            assertTrue(d.steps.nextBatch(id, () -> { }));
+        }
+        new LocalIntakeRunner(d.steps, d.jobs, Runnable::run).start(id);
+        assertEquals(State.DONE, d.jobs.find(id).orElseThrow().state());
+    }
+
+    @Test
     void theFileTextIsRemovedWhenTheJobEnds() {
         Desk d = new Desk();
         String id = d.submit();

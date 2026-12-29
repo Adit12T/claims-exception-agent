@@ -13,6 +13,7 @@ import java.util.concurrent.Executor;
  */
 public class LocalIntakeRunner implements IntakeRunner {
 
+    /** Attempts in a row that finish no batch. */
     static final int MAX_ATTEMPTS = 5;
 
     private static final Logger log = LoggerFactory.getLogger(LocalIntakeRunner.class);
@@ -50,7 +51,7 @@ public class LocalIntakeRunner implements IntakeRunner {
                 return;
             }
             if (jobs.countAttempt(jobId) > MAX_ATTEMPTS) {
-                steps.fail(jobId, "stopped after " + MAX_ATTEMPTS + " attempts");
+                steps.fail(jobId, "stopped after " + MAX_ATTEMPTS + " attempts without progress");
                 return;
             }
             boolean more = true;
