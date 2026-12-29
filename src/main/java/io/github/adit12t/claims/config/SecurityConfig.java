@@ -52,7 +52,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/desk.css", "/desk.js", "/favicon.svg",
                                 "/samples/*.x12", "/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/cases", "/intake/x12").hasRole("ANALYST")
+                        .requestMatchers(HttpMethod.POST, "/cases", "/intake/x12", "/intake/x12/jobs").hasRole("ANALYST")
                         .requestMatchers(HttpMethod.POST, "/cases/*/approve", "/cases/*/reject").hasRole("APPROVER")
                         .requestMatchers("/actuator/prometheus").hasRole("APPROVER")
                         .anyRequest().authenticated())

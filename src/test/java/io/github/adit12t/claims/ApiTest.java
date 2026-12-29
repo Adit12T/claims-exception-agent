@@ -161,6 +161,28 @@ class ApiTest {
     }
 
     @Test
+    void intakeJobRunsInTheBackgroundAndIsIdempotent() throws Exception {
+        String file = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/static/samples/northgate-837.x12"))
+                .replace("N-0", "JOB-N-0");
+        assertEquals(401, call("POST", "/intake/x12/jobs", null, file, "text/plain").statusCode());
+        assertEquals(403, call("POST", "/intake/x12/jobs", "approver", file, "text/plain").statusCode());
+        assertEquals(400, call("POST", "/intake/x12/jobs", "analyst", "ISA\0", "text/plain").statusCode());
+        HttpResponse<String> accepted = call("POST", "/intake/x12/jobs", "analyst", file, "text/plain");
+        assertEquals(202, accepted.statusCode(), accepted.body());
+        String location = accepted.headers().firstValue("Location").orElseThrow();
+        String job = "";
+        for (int i = 0; i < 100 && !job.contains("\"state\":\"DONE\""); i++) {
+            Thread.sleep(50);
+            job = call("GET", location, "analyst", null).body();
+        }
+        assertTrue(job.contains("\"claimsRead\":10"), job);
+        HttpResponse<String> again = call("POST", "/intake/x12/jobs", "analyst", file, "text/plain");
+        assertEquals(location, again.headers().firstValue("Location").orElseThrow());
+        assertTrue(again.body().contains("\"state\":\"DONE\""), again.body());
+        assertEquals(404, call("GET", "/intake/jobs/INTAKE-none", "analyst", null).statusCode());
+    }
+
+    @Test
     void metricsNeedTheApproverRole() throws Exception {
         assertEquals(401, call("GET", "/actuator/prometheus", null, null).statusCode());
         assertEquals(403, call("GET", "/actuator/prometheus", "analyst", null).statusCode());

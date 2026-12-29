@@ -27,7 +27,7 @@ spring:
       server:
         # Read-only MCP tools at /mcp (Streamable HTTP). Same authentication as the REST API.
         name: exception-desk
-        version: 0.2.0
+        version: 0.3.0
         protocol: STREAMABLE
         type: SYNC
         instructions: "Read-only view of the claims Exception Desk. Tools list pending cases, show one case with its evidence, and report queue health. No tool changes a case: only a human approver can, through the REST API."
@@ -44,6 +44,16 @@ claims:
   auto-limit: ${CLAIMS_AUTO_LIMIT:1000.00}
   # Proposals below this confidence always wait for a person.
   min-confidence: ${CLAIMS_MIN_CONFIDENCE:0.8}
+  # A case that waits longer than this for an approver goes to an adjuster. PT0S turns the limit off.
+  approval-limit: ${CLAIMS_APPROVAL_LIMIT:PT72H}
+  # How often to look for unfinished intake jobs and overdue approvals.
+  sweep-interval: ${CLAIMS_SWEEP_INTERVAL:PT30S}
+  intake:
+    # local: this process runs the jobs, the database keeps the progress. temporal: a Temporal server schedules them.
+    runner: ${CLAIMS_INTAKE_RUNNER:local}
+  temporal:
+    target: ${CLAIMS_TEMPORAL_TARGET:127.0.0.1:7233}
+    namespace: ${CLAIMS_TEMPORAL_NAMESPACE:default}
   users:
     # No defaults on purpose: set CLAIMS_USERS_ANALYST_PASSWORD, CLAIMS_USERS_APPROVER_PASSWORD and
     # CLAIMS_USERS_LEAD_PASSWORD (docker/init-secrets.sh generates them).

@@ -22,11 +22,13 @@ Passwords are generated locally (`docker/init-secrets.sh`) into `.env`, which Gi
 | Claim outcomes (money, provider records) | A model, or text in a partner file, causes a wrong automatic change | The model has no tools and only proposes. `ResolutionPolicy` re-verifies every value against reference data. Rejections and voids always need a person. |
 | Separation of duties | One person submits and approves the same change | `CaseService` refuses a decision by the submitter and records the refusal. |
 | Audit trail | Someone edits or deletes log rows | SHA-256 hash chain. `GET /audit/verify` finds the first broken entry. |
+| Audit trail | A crash stores a decision without its audit entry | One database transaction for both (ADR 0007). |
+| Member data | A partner file stays in the job table, or reaches the Temporal server | The file text is removed when its job ends. Temporal gets only the job id. |
 | Member data | Over-sharing to a model or to another agent | The model prompt has no member id. MCP results mask member ids. |
 | Accounts | Password guessing | Throttle per user name and address (5 failures, 5-minute lock). Passwords have no defaults and need at least 12 characters. |
 | Service | Very large or hostile input | Body cap (512 KiB), X12 limits (segments, claims, segment length), field length and control-character checks. |
 | Browser users | XSS, clickjacking, CSRF | Strict CSP with no inline code, `textContent` only, `X-Frame-Options: DENY`, no ambient credentials (ADR 0006). |
-| Supply chain | Vulnerable or malicious dependency or action | Few dependencies, all from Spring, Micrometer, H2 and PostgreSQL. CycloneDX SBOM, OSV scan in CI, Dependabot, actions pinned to commit SHAs. No third-party front-end code. |
+| Supply chain | Vulnerable or malicious dependency or action | Few dependencies, all from Spring, Micrometer, Temporal, H2 and PostgreSQL. CycloneDX SBOM, OSV scan in CI, Dependabot, actions pinned to commit SHAs. No third-party front-end code. |
 
 ## Controls mapped to OWASP
 
@@ -57,10 +59,10 @@ challenge, so a browser holds no credentials that a cross-site request could use
 
 | Check | How to run it | Result at the time of the last release |
 |---|---|---|
-| Unit, HTTP, MCP and red-team tests (55) | `mvn verify` | All pass |
+| Unit, HTTP, MCP, crash and red-team tests (66) | `mvn verify` | All pass |
 | Evaluation gate | `mvn verify` (writes `target/eval-report.md`) | 0 false automatic fixes, 0 successful attacks |
 | Static analysis: SpotBugs + FindSecBugs, threshold Low | `mvn -Psecurity verify` | 0 findings. Each exclusion in `spotbugs-exclude.xml` says why it is safe. |
-| Dependency vulnerabilities: every SBOM component against OSV | `mvn -q -DskipTests package && python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json` | 167 components, 0 known vulnerabilities |
+| Dependency vulnerabilities: every SBOM component against OSV | `mvn -q -DskipTests package && python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json` | 193 components, 0 known vulnerabilities |
 | Secret scan of tracked files | `./scripts/secret-scan.sh` | 0 findings |
 | CodeQL (Java and JavaScript, security-extended) | GitHub Actions, `codeql.yml` | Runs on each pull request |
 | Container | `docker compose up` | Non-root user (uid 10001), read-only root file system, no capabilities, no privilege escalation, port bound to localhost |

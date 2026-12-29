@@ -15,6 +15,7 @@ import io.github.adit12t.claims.resolve.ReferenceData;
 import io.github.adit12t.claims.resolve.Resolver;
 import io.github.adit12t.claims.resolve.RuleBasedResolver;
 import io.github.adit12t.claims.service.CaseService;
+import io.github.adit12t.claims.service.Ledger;
 import io.github.adit12t.claims.service.InMemoryCaseRepository;
 import org.junit.jupiter.api.Test;
 
@@ -99,7 +100,7 @@ class EvalReportTest {
         InMemoryAuditLog audit = new InMemoryAuditLog(clock);
         CaseService cases = new CaseService(Fixtures.reference(), new RuleBasedResolver(), new ResolutionPolicy(0.8),
                 new InMemoryCaseRepository(), audit, clock);
-        IntakeService intake = new IntakeService(new ClaimTriage(Fixtures.reference()), cases, audit);
+        IntakeService intake = new IntakeService(new ClaimTriage(Fixtures.reference()), cases, audit, Ledger.inMemory());
         IntakeService.Report report = intake.ingest(
                 Files.readString(Path.of("src/main/resources/static/samples/northgate-837.x12")), "analyst");
 

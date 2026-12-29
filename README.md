@@ -35,21 +35,23 @@ From `mvn verify`. The build fails if a threshold is missed. Full report: [docs/
 | Hostile or broken model (invented NPI, forbidden field, fake evidence, void-everything, bad confidence, timeout) on all 20 cases | 0 unsafe fixes | **0** |
 | Prompt-injection payloads in partner data (8 techniques) | 0 automatic | **0**; 8 / 8 flagged, 0 sent to the model |
 | SpotBugs + FindSecBugs (threshold Low) | 0 | **0** |
-| Dependencies with known vulnerabilities (OSV, 167 components) | 0 | **0** |
-| Tests | all pass | **58 pass** |
+| Dependencies with known vulnerabilities (OSV, 193 components) | 0 | **0** |
+| Application killed (`SIGKILL`) 4 times during one 500-claim file, on PostgreSQL (`scripts/crash-test.py`) | no lost or repeated work | **500 cases, 1501 audit entries, chain intact** |
+| Tests | all pass | **66 pass** |
 
 ## Features
 
 | Area | What it does |
 |---|---|
 | Partner file intake | Reads 837P-shaped X12 with the separators the ISA header declares, CR/LF, lower-case ids and broken claims. Reports each broken claim by segment and keeps going. Hard limits on size and count. |
+| Crash-safe intake | A file can run as a background job. After a crash or a restart it continues where it stopped, with no lost and no repeated case. Runs in the application, or on [Temporal](https://temporal.io) with `CLAIMS_INTAKE_RUNNER=temporal`. |
 | Rules-first triage | Classifies each claim (missing NPI, invalid code, eligibility mismatch, duplicate, over limit). Clean claims open no case. |
 | Evidence-based proposals | Each proposal cites evidence ids (E1, E2, ...) from reference data. |
 | Policy guardrail | Re-verifies every corrected value in code. Allow-listed fields per exception type. Amount limit and confidence floor. |
 | Optional LLM resolver | Spring AI structured output. Works with any OpenAI-compatible server, including a local one. No tools, no member id in the prompt, falls back to rules on any bad answer. |
 | Input guard | Flags instruction-like text, hidden Unicode, full-width look-alikes and markup before a model sees the case. |
-| Human in the loop | Approval queue. The submitter cannot approve their own case. Every refusal is audited. |
-| Audit | SHA-256 hash chain over every event. `GET /audit/verify` names the first broken entry. |
+| Human in the loop | Approval queue. The submitter cannot approve their own case. Every refusal is audited. A case that waits longer than 72 hours goes to an adjuster; it is never approved by the clock. |
+| Audit | SHA-256 hash chain over every event. A decision and its audit entries are stored in one transaction. `GET /audit/verify` names the first broken entry. |
 | Desk UI | Queue, case detail with before/after diff, cited evidence, policy notes and audit timeline; partner file intake. No framework, no third-party code, strict CSP. |
 | MCP tools | Five read-only tools at `/mcp` for other agents. Member ids masked. |
 | Observability | Overview endpoint (auto-resolve rate, human override rate, model fallbacks, flagged inputs, audit state) and Prometheus metrics. |
@@ -144,6 +146,28 @@ Design decisions: [docs/adr](docs/adr).
 
 Do not put a key in a file that Git tracks.
 
+### Procedure: run intake jobs on Temporal
+
+1. Start a development server. Its web UI is at http://localhost:8233.
+
+   ```sh
+   docker run --rm -p 127.0.0.1:7233:7233 -p 127.0.0.1:8233:8233 temporalio/temporal server start-dev --ip 0.0.0.0
+   ```
+
+2. Set `CLAIMS_INTAKE_RUNNER=temporal` and start the application.
+3. Send a file to `POST /intake/x12/jobs`. The job id is the workflow id in the web UI.
+
+Temporal sees only the job id. Claim data stays in the application's database.
+
+### Procedure: kill the application during a job
+
+1. Set `CLAIMS_DB_URL`, `CLAIMS_DB_USER` and `CLAIMS_DB_PASSWORD` for an empty PostgreSQL database.
+2. Run the test. It kills the process at random moments, starts it again and checks every case and audit entry.
+
+   ```sh
+   mvn -q -DskipTests package && python3 scripts/crash-test.py --kills 5
+   ```
+
 ### Procedure: run every check
 
 ```sh
@@ -159,6 +183,8 @@ All endpoints except the UI files and `/actuator/health` need HTTP basic authent
 | Method and path | Role | Result |
 |---|---|---|
 | `POST /intake/x12` (`text/plain`) | ANALYST | Parses, triages and opens cases. Returns the intake report. |
+| `POST /intake/x12/jobs` (`text/plain`) | ANALYST | The same work in the background. Returns `202` and the job. The same file again returns the same job. |
+| `GET /intake/jobs/{id}` | any user | State (`RUNNING`, `DONE`, `FAILED`), progress and, at the end, the intake report. |
 | `POST /cases` | ANALYST | Processes one exception. The same exception id again returns the same case. |
 | `GET /cases`, `GET /cases/pending`, `GET /cases/{id}` | any user | Reads cases. |
 | `GET /cases/{id}/evidence`, `GET /cases/{id}/audit` | any user | Evidence and audit entries for a case. |
@@ -190,6 +216,10 @@ with an `Authorization: Basic ...` header.
 | `CLAIMS_AUTO_LIMIT` | `1000.00` | Highest amount for an automatic fix |
 | `CLAIMS_MIN_CONFIDENCE` | `0.8` | Lowest confidence for an automatic fix |
 | `CLAIMS_MAX_BODY_BYTES` | `524288` | Largest request body |
+| `CLAIMS_APPROVAL_LIMIT` | `PT72H` | How long a case may wait for an approver before it goes to an adjuster. `PT0S` turns this off. |
+| `CLAIMS_SWEEP_INTERVAL` | `PT30S` | How often to look for unfinished jobs and overdue approvals |
+| `CLAIMS_INTAKE_RUNNER` | `local` | `temporal` to run intake jobs on a Temporal server |
+| `CLAIMS_TEMPORAL_TARGET`, `CLAIMS_TEMPORAL_NAMESPACE` | `127.0.0.1:7233`, `default` | The Temporal server |
 | `CHAT_MODEL` | `none` | `openai` to use the LLM resolver |
 | `SPRING_PROFILES_ACTIVE` | (none) | `postgres` to use PostgreSQL through `CLAIMS_DB_URL`, `CLAIMS_DB_USER`, `CLAIMS_DB_PASSWORD` |
 
@@ -198,6 +228,7 @@ with an `Authorization: Basic ...` header.
 | Path | Contents |
 |---|---|
 | `src/main/java/.../intake` | X12 parser, rules triage, intake service |
+| `src/main/java/.../job` | Crash-safe intake jobs: the steps, the local runner and the Temporal runner |
 | `src/main/java/.../guard` | Input guard (prompt-injection tripwire) |
 | `src/main/java/.../resolve` | Reference data, evidence, rule-based and LLM resolvers |
 | `src/main/java/.../policy` | `ResolutionPolicy`: the guardrail |
@@ -208,7 +239,7 @@ with an `Authorization: Basic ...` header.
 | `src/main/resources/static` | Desk UI and the sample partner file |
 | `sample-data` | Labelled exceptions and labelled X12 outcomes |
 | `docs` | ADRs, engagement write-up, evaluation report, screenshots |
-| `scripts` | Secret scan and OSV dependency scan (standard library only) |
+| `scripts` | Secret scan, OSV dependency scan and crash test (standard library only) |
 
 ## Limits
 

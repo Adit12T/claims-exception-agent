@@ -68,6 +68,54 @@ jobs:
       - name: Check every dependency against the OSV vulnerability database
         run: python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json
 
+  # Kills the application while it works on a partner file, starts it again and checks every case and audit entry.
+  crash-recovery:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: local, kills: 5}
+          - {runner: temporal, kills: 2}   # Temporal waits 60 s for a missing heartbeat after each kill
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: claims
+          POSTGRES_USER: claims
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -U claims -d claims" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Cache Maven downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
+      - run: mvn -B -q -DskipTests package
+      - name: Start a Temporal development server
+        if: matrix.runner == 'temporal'
+        run: docker run -d -p 127.0.0.1:7233:7233 temporalio/temporal:latest server start-dev --ip 0.0.0.0
+      - name: Kill and restart
+        env:
+          CLAIMS_DB_URL: jdbc:postgresql://127.0.0.1:5432/claims
+          CLAIMS_DB_USER: claims
+          CLAIMS_DB_PASSWORD: ci-only-throwaway
+          CLAIMS_INTAKE_RUNNER: ${{ matrix.runner }}
+        run: python3 scripts/crash-test.py --kills ${{ matrix.kills }}
+      - name: Application log on failure
+        if: failure()
+        run: tail -n 200 target/crash-test.log
+
   # Fails a pull request that adds a dependency with a known vulnerability (moderate or higher). Needs the
   # repository's Dependency graph (Settings > Advanced Security). The OSV scan in supply-chain also blocks.
   dependency-review:
