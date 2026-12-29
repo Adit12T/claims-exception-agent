@@ -212,4 +212,19 @@ class ApiTest {
         assertTrue(tools.body().contains("\"readOnlyHint\":true"), tools.body());
         assertFalse(tools.body().matches("(?s).*\"name\":\"(approve|reject|void|submit)[^\"]*\".*"), tools.body());
     }
+
+    @Test
+    void badMcpRequestsGetAShortErrorAndNoStackTrace() throws Exception {
+        String list = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+        String accept = "application/json, text/event-stream";
+        for (HttpResponse<String> r : java.util.List.of(
+                call("POST", "/mcp", "analyst", list, "application/json", "Accept", accept),
+                call("POST", "/mcp", "analyst", list, "application/json", "Accept", accept, "Mcp-Session-Id", "unknown"),
+                call("POST", "/mcp", "analyst", "{bad", "application/json", "Accept", accept),
+                call("POST", "/mcp", "analyst", list, "application/json", "Accept", "text/plain"))) {
+            assertTrue(r.statusCode() == 400 || r.statusCode() == 404, r.body());
+            assertTrue(r.body().startsWith("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32"), r.body());
+            assertFalse(r.body().contains("stackTrace") || r.body().contains("io.modelcontextprotocol"), r.body());
+        }
+    }
 }

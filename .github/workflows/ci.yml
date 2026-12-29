@@ -68,6 +68,18 @@ jobs:
       - name: Check every dependency against the OSV vulnerability database
         run: python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json
 
+  skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate against the Agent Skills specification (reference library, pinned commit)
+        run: |
+          pip install -q "git+https://github.com/agentskills/agentskills@83021e2be457a9b6679148719c1f6074f0ad975e#subdirectory=skills-ref"
+          skills-ref validate skills/claims-exception-triage
+      - run: python3 scripts/test_skill.py
+
   # Kills the application while it works on a partner file, starts it again and checks every case and audit entry.
   crash-recovery:
     runs-on: ubuntu-latest

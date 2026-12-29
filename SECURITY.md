@@ -37,7 +37,7 @@ Passwords are generated locally (`docker/init-secrets.sh`) into `.env`, which Gi
 | Risk | Control in this repository | Test |
 |---|---|---|
 | LLM01 Prompt injection | `InputGuard` flags instruction-like text, hidden Unicode (zero-width, bidi overrides), full-width look-alikes (NFKC) and markup. A flagged case never reaches the model and never resolves automatically. The system prompt states that input is data. | `RedTeamTest`, evaluation suite 4 |
-| LLM02 Sensitive information disclosure | No member id in the model prompt. Member ids masked in MCP results. Errors return a reference id, never a stack trace. | `LlmResolverTest`, `DeskToolsTest` |
+| LLM02 Sensitive information disclosure | No member id in the model prompt. Member ids masked in MCP results. Errors return a reference id, never a stack trace. This includes errors from the MCP library, which sends one by default (`McpErrorConfig`). | `LlmResolverTest`, `DeskToolsTest` |
 | LLM05 Improper output handling | Structured output only. The policy checks action, fields, evidence ids, confidence range and each value. A broken answer falls back to the rules. | `ResolutionPolicyTest`, evaluation suite 3 |
 | LLM06 Excessive agency | The model has no tools. MCP tools are read-only. Only a person in the approver role can change a case. | `DeskToolsTest`, `ApiTest` |
 | LLM10 Unbounded consumption | Body cap, X12 limits, list limit capped at 200, model optional and called once per case. | `ApiTest`, `X12ClaimParserTest` |
@@ -59,7 +59,7 @@ challenge, so a browser holds no credentials that a cross-site request could use
 
 | Check | How to run it | Result at the time of the last release |
 |---|---|---|
-| Unit, HTTP, MCP, crash and red-team tests (67) | `mvn verify` | All pass |
+| Unit, HTTP, MCP, crash and red-team tests (68) | `mvn verify` | All pass |
 | Evaluation gate | `mvn verify` (writes `target/eval-report.md`) | 0 false automatic fixes, 0 successful attacks |
 | Static analysis: SpotBugs + FindSecBugs, threshold Low | `mvn -Psecurity verify` | 0 findings. Each exclusion in `spotbugs-exclude.xml` says why it is safe. |
 | Dependency vulnerabilities: every SBOM component against OSV | `mvn -q -DskipTests package && python3 scripts/osv-scan.py target/classes/META-INF/sbom/application.cdx.json` | 193 components, 0 known vulnerabilities |
