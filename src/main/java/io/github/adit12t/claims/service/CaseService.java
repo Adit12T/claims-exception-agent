@@ -19,6 +19,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -44,6 +45,10 @@ public class CaseService {
         }
     }
 
+    private static final String OVERDUE_ACTOR = "approval-timer";
+
+    private record Event(String name, String actor, String detail) {}
+
     private final ReferenceData reference;
     private final Resolver resolver;
     private final RuleBasedResolver rules = new RuleBasedResolver();
@@ -53,14 +58,15 @@ public class CaseService {
     private final Clock clock;
     private final InputGuard guard = new InputGuard();
     private final MeterRegistry meters;
+    private final Ledger ledger;
 
     public CaseService(ReferenceData reference, Resolver resolver, ResolutionPolicy policy, CaseRepository cases,
                        AuditLog audit, Clock clock) {
-        this(reference, resolver, policy, cases, audit, clock, new SimpleMeterRegistry());
+        this(reference, resolver, policy, cases, audit, clock, new SimpleMeterRegistry(), Ledger.inMemory());
     }
 
     public CaseService(ReferenceData reference, Resolver resolver, ResolutionPolicy policy, CaseRepository cases,
-                       AuditLog audit, Clock clock, MeterRegistry meters) {
+                       AuditLog audit, Clock clock, MeterRegistry meters, Ledger ledger) {
         this.reference = reference;
         this.resolver = resolver;
         this.policy = policy;
@@ -68,6 +74,7 @@ public class CaseService {
         this.audit = audit;
         this.clock = clock;
         this.meters = meters;
+        this.ledger = ledger;
     }
 
     /** Counts per status, for the desk's dashboard. */
@@ -101,12 +108,15 @@ public class CaseService {
         Optional<ExceptionCase> existing = cases.find(caseId);
         if (existing.isPresent()) {
             if (!sameData(existing.get().exception(), ex)) {
-                audit.append(caseId, "REPLAY_REFUSED", submittedBy, "same exception id, different data");
+                ledger.run(() -> audit.append(caseId, "REPLAY_REFUSED", submittedBy, "same exception id, different data"));
                 throw new ConflictException("exception " + ex.id() + " was already processed with different data");
             }
             return existing.get();
         }
-        audit.append(caseId, "CASE_CREATED", submittedBy, ex.type() + " on claim " + ex.claimId());
+        // The events are kept until the outcome is known and then stored together with the case. If the process
+        // dies before that, nothing is stored, and the next attempt starts from a clean state.
+        List<Event> events = new ArrayList<>();
+        events.add(new Event("CASE_CREATED", submittedBy, ex.type() + " on claim " + ex.claimId()));
         List<Evidence> evidence = reference.evidenceFor(ex);
         List<String> notes = new ArrayList<>();
 
@@ -114,7 +124,7 @@ public class CaseService {
         // and a person always reviews it.
         List<String> flags = guard.screen(ex);
         if (!flags.isEmpty()) {
-            audit.append(caseId, "INPUT_FLAGGED", "guard", String.join("; ", flags));
+            events.add(new Event("INPUT_FLAGGED", "guard", String.join("; ", flags)));
             meters.counter("desk.input.flagged").increment();
             notes.add("input flagged (" + String.join("; ", flags) + "): rules only, a person must review");
         }
@@ -123,13 +133,13 @@ public class CaseService {
             try {
                 proposal = resolver.propose(ex, evidence);
             } catch (RuntimeException e) {
-                audit.append(caseId, "RESOLVER_FAILED", resolver.getClass().getSimpleName(), e.getClass().getSimpleName());
+                events.add(new Event("RESOLVER_FAILED", resolver.getClass().getSimpleName(), e.getClass().getSimpleName()));
                 meters.counter("desk.fallbacks", "reason", "resolver_failed").increment();
             }
         }
         Decision decision = proposal == null ? null : policy.decide(ex, evidence, proposal);
         if (decision != null && !decision.valid()) {
-            audit.append(caseId, "PROPOSAL_REJECTED", proposal.resolver(), String.join("; ", decision.notes()));
+            events.add(new Event("PROPOSAL_REJECTED", proposal.resolver(), String.join("; ", decision.notes())));
             meters.counter("desk.fallbacks", "reason", "contract_violation").increment();
             notes.add("model proposal rejected (" + String.join("; ", decision.notes()) + "); rules used instead");
         }
@@ -146,8 +156,8 @@ public class CaseService {
             route = Route.NEEDS_APPROVAL;
             notes.add("automatic resolution withheld because the input was flagged");
         }
-        audit.append(caseId, "PROPOSED", proposal.resolver(), proposal.action() + " " + proposal.corrections()
-                + " evidence=" + proposal.evidence() + " confidence=" + proposal.confidence());
+        events.add(new Event("PROPOSED", proposal.resolver(), proposal.action() + " " + proposal.corrections()
+                + " evidence=" + proposal.evidence() + " confidence=" + proposal.confidence()));
 
         CaseStatus status = switch (route) {
             case AUTO_RESOLVE -> CaseStatus.AUTO_RESOLVED;
@@ -157,8 +167,19 @@ public class CaseService {
         ExceptionCase c = new ExceptionCase(caseId, ex, proposal, route, notes, status, submittedBy,
                 route == Route.AUTO_RESOLVE ? "policy" : null, null, clock.instant(),
                 route == Route.AUTO_RESOLVE ? clock.instant() : null);
-        cases.save(c);
-        audit.append(caseId, "ROUTED", "policy", route + ": " + String.join("; ", notes));
+        events.add(new Event("ROUTED", "policy", route + ": " + String.join("; ", notes)));
+        // Look again before storing: while a slow model call ran, another worker may have taken over this claim.
+        boolean stored = ledger.write(() -> {
+            if (cases.find(caseId).isPresent()) {
+                return false;
+            }
+            cases.save(c);
+            events.forEach(e -> audit.append(caseId, e.name(), e.actor(), e.detail()));
+            return true;
+        });
+        if (!stored) {
+            return cases.find(caseId).orElseThrow();
+        }
         meters.counter("desk.cases", "route", route.name(), "resolver", proposal.resolver(), "type", ex.type().name())
                 .increment();
         return c;
@@ -190,17 +211,45 @@ public class CaseService {
             return new DecisionResult(c, DecisionError.NOT_PENDING);
         }
         if (c.createdBy().equals(approver)) {
-            audit.append(caseId, "DECISION_REFUSED", approver, "the submitter cannot decide their own case");
+            ledger.run(() -> audit.append(caseId, "DECISION_REFUSED", approver, "the submitter cannot decide their own case"));
             return new DecisionResult(c, DecisionError.SELF_APPROVAL);
         }
         if (note != null && (note.length() > 500 || note.chars().anyMatch(Character::isISOControl))) {
             throw new IllegalArgumentException("note must be at most 500 characters without control characters");
         }
         ExceptionCase decided = c.decide(outcome, approver, note, clock.instant());
-        cases.save(decided);
+        if (!replacePending(decided, outcome.name(), approver, note == null ? "" : note)) {
+            return new DecisionResult(cases.find(caseId).orElseThrow(), DecisionError.NOT_PENDING);
+        }
         meters.counter("desk.decisions", "outcome", outcome.name()).increment();
-        audit.append(caseId, outcome.name(), approver, note == null ? "" : note);
         return new DecisionResult(decided, null);
+    }
+
+    /** Hands every case that has waited for an approver since before {@code cutoff} to an adjuster. Never decides one. */
+    public synchronized int escalateOverdue(Instant cutoff) {
+        List<ExceptionCase> overdue = pending().stream().filter(c -> c.createdAt().isBefore(cutoff)).toList();
+        int escalatedCount = 0;
+        for (ExceptionCase c : overdue) {
+            String note = "no decision in time";
+            ExceptionCase escalated = c.decide(CaseStatus.ESCALATED, OVERDUE_ACTOR, note, clock.instant());
+            if (replacePending(escalated, "APPROVAL_OVERDUE", OVERDUE_ACTOR, note + "; sent to an adjuster")) {
+                meters.counter("desk.approvals.overdue").increment();
+                escalatedCount++;
+            }
+        }
+        return escalatedCount;
+    }
+
+    /** Stores the end state of a case only if the case still waits, so a late approval and the timer cannot both win. */
+    private boolean replacePending(ExceptionCase decided, String event, String actor, String detail) {
+        return ledger.write(() -> {
+            if (cases.find(decided.caseId()).orElseThrow().status() != CaseStatus.PENDING_APPROVAL) {
+                return false;
+            }
+            cases.save(decided);
+            audit.append(decided.caseId(), event, actor, detail);
+            return true;
+        });
     }
 
     public Optional<ExceptionCase> find(String caseId) {

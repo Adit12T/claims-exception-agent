@@ -11,6 +11,7 @@ import io.github.adit12t.claims.resolve.Resolver;
 import io.github.adit12t.claims.resolve.RuleBasedResolver;
 import io.github.adit12t.claims.service.CaseRepository;
 import io.github.adit12t.claims.service.CaseService;
+import io.github.adit12t.claims.service.Ledger;
 import io.github.adit12t.claims.store.JdbcAuditLog;
 import io.github.adit12t.claims.store.JdbcCaseRepository;
 import org.springframework.ai.chat.client.ChatClient;
@@ -20,6 +21,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -61,13 +64,18 @@ public class AgentConfig {
     }
 
     @Bean
-    CaseService caseService(ReferenceData reference, Resolver resolver, ResolutionPolicy policy, CaseRepository cases,
-                            AuditLog audit, Clock clock, MeterRegistry meters) {
-        return new CaseService(reference, resolver, policy, cases, audit, clock, meters);
+    Ledger ledger(PlatformTransactionManager transactions) {
+        return new Ledger(new TransactionTemplate(transactions));
     }
 
     @Bean
-    IntakeService intakeService(ReferenceData reference, CaseService cases, AuditLog audit) {
-        return new IntakeService(new ClaimTriage(reference), cases, audit);
+    CaseService caseService(ReferenceData reference, Resolver resolver, ResolutionPolicy policy, CaseRepository cases,
+                            AuditLog audit, Clock clock, MeterRegistry meters, Ledger ledger) {
+        return new CaseService(reference, resolver, policy, cases, audit, clock, meters, ledger);
+    }
+
+    @Bean
+    IntakeService intakeService(ReferenceData reference, CaseService cases, AuditLog audit, Ledger ledger) {
+        return new IntakeService(new ClaimTriage(reference), cases, audit, ledger);
     }
 }

@@ -8,7 +8,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline || true
 COPY src ./src
 # Tests run in CI (mvn verify); the image build only packages.
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q -DskipTests package \
- && cp target/claims-exception-agent-0.2.0.jar /build/app.jar
+ && cp target/claims-exception-agent-0.3.0.jar /build/app.jar
 
 FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S claims && adduser -S -G claims -u 10001 claims
